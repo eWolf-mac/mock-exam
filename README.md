@@ -55,6 +55,13 @@
 20. **逐题满分**：不填总分时自动按「每题 1 分 × 题数」，填了得分就能看到得分率；
 21. 修复：从记录页进入考试详情后，返回会跳回首页（现在回到记录页/趋势页来源）。
 
+**v2.5**
+
+22. **考试暂停**：新建考试可勾选「允许暂停」；考试中一键暂停，考场时钟、剩余时间和当前模块计时一起停住，
+    暂停时长不计入成绩；考试模版也能设默认值（默认不允许）；
+23. **趋势用时「最快」**：用时模式的统计栏改成取**最短**用时（之前误取最长）；
+24. **天数计数**：底部新增「天数」tab，可建多个计数（标题 + 起始日期，默认今天），列表显示天数，点进详情看超大数字。
+
 ---
 
 ## 1. 立刻用起来（Web / PWA）
@@ -81,8 +88,8 @@ node tools/serve.mjs 8123        # 启动本地静态服务（默认目录 web/�
 ### 常用命令
 
 ```bash
-node tools/test-core.mjs     # 纯逻辑单元测试（26 项：时间、二级模块、计分、建议用时、分组、逐题）
-node tools/smoke-dom.mjs     # 端到端流程测试（25 项，DOM 桩驱动真实 app.js）
+node tools/test-core.mjs     # 纯逻辑单元测试（29 项：时间、暂停、二级模块、计分、建议用时、分组、逐题、天数）
+node tools/smoke-dom.mjs     # 端到端流程测试（27 项，DOM 桩驱动真实 app.js）
 node tools/shots.mjs         # 重新出图（需 headless Chrome @9222）
 node tools/make-icons.py     # 重新生成图标（需要 Pillow）
 ```
@@ -144,6 +151,7 @@ node tools/make-icons.py     # 重新生成图标（需要 Pillow）
 `22-history-manage.png`、`23-purge.png`、`21-long-image.png`。
 
 逐题模式（按题计时）见 `25-new-exam-questions.png`、`26-exam-scantron.png`、`28-result-questions.png`、`30-question-detail.png`。
+暂停与天数计数见 `31-exam-paused.png`、`34-counters.png`、`35-counter-detail.png`。
 
 ---
 

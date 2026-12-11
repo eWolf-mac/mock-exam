@@ -797,6 +797,42 @@ textarea { resize: vertical; line-height: 1.5; }
 .q-detail-more { display: none; padding: 7px 14px 10px; font-size: 11px; color: var(--muted); line-height: 1.6; }
 .q-detail-more.open { display: block; }
 
+/* 暂停 */
+.pause-btn { margin: 2px 0 4px; }
+.cm.paused { align-items: center; text-align: center; border-color: rgba(255, 200, 87, .5); }
+.cm.paused .cm-label { color: var(--amber); font-weight: 600; }
+.paused-time { font-size: 30px; font-weight: 700; color: var(--amber); font-variant-numeric: tabular-nums; }
+.cm.paused .hint { max-width: 300px; }
+
+/* 天数计数 */
+.counter-list { display: flex; flex-direction: column; gap: 10px; }
+.counter-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; text-align: left;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 16px; padding: 16px; color: var(--text);
+}
+.counter-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.counter-row-main b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counter-row-main small { color: var(--muted); font-size: 12px; }
+.counter-row-days { flex: none; text-align: right; }
+.counter-row-days b { font-size: 28px; color: var(--green); font-variant-numeric: tabular-nums; }
+.counter-row-days small { color: var(--muted); font-size: 11px; margin-left: 3px; }
+.counter-page { justify-content: flex-start; }
+.counter-big {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px; padding: 30px 0 40px;
+}
+.counter-num {
+  font-size: clamp(96px, 38vw, 210px); line-height: 1; font-weight: 700;
+  color: var(--green); letter-spacing: -3px; font-variant-numeric: tabular-nums;
+}
+.counter-unit { font-size: 20px; color: var(--muted); letter-spacing: 4px; }
+.counter-sub { margin-top: 14px; font-size: 13px; color: var(--muted); text-align: center; }
+.empty-card { align-items: center; text-align: center; gap: 12px; }
+.empty-card .empty-num { font-size: 64px; color: var(--dim); line-height: 1; }
+.empty-card p { color: var(--muted); font-size: 13px; }
+
 /* ---------------------------------------------------------- 横屏 */
 
 @media (orientation: landscape) and (max-height: 560px) {

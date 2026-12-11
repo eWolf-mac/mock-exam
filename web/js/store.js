@@ -2,7 +2,7 @@
  * store.js —— localStorage 持久化（Web 端）
  * 数据结构与 docs/SPEC.md 第 2 节一致；读取时自动把旧版本数据升级到当前版本。
  */
-import { defaultData, uid, numOrNull, DATA_VERSION } from './core.js';
+import { defaultData, uid, numOrNull, todayStr, DATA_VERSION } from './core.js';
 
 const KEY = 'mock-exam:v1';
 
@@ -47,6 +47,7 @@ function normExamTemplate(e) {
     startVirtual: numOrNull(e.startVirtual),
     endVirtual: numOrNull(e.endVirtual),
     mode: e.mode === 'questions' ? 'questions' : 'modules',
+    allowPause: !!e.allowPause,
     templateId: e.templateId || null,
     moduleCount: Math.min(99, Math.max(1, numOrNull(e.moduleCount) || 4)),
     questionCount: Math.min(200, Math.max(1, numOrNull(e.questionCount) || 20)),
@@ -115,6 +116,9 @@ function normSession(s, fallback) {
     modules: Array.isArray(s.modules) ? s.modules.map(normSessionModule) : [],
     status: ['running', 'finished', 'discarded'].includes(s.status) ? s.status : 'finished',
     mode: s.mode === 'questions' ? 'questions' : 'modules',
+    allowPause: !!s.allowPause,
+    pausedMs: numOrNull(s.pausedMs) || 0,
+    pausedAt: numOrNull(s.pausedAt),
     startedAt: numOrNull(s.startedAt),
     finishedAt: numOrNull(s.finishedAt),
     finishReason: s.finishReason || null,
@@ -141,6 +145,16 @@ function normalize(raw) {
       ? raw.templates.filter((t) => t && t.id).map(normTemplate)
       : base.templates,
     examTemplates: Array.isArray(raw.examTemplates) ? raw.examTemplates.filter((e) => e && e.id).map(normExamTemplate) : [],
+    counters: Array.isArray(raw.counters)
+      ? raw.counters
+          .filter((c) => c && c.id)
+          .map((c) => ({
+            id: c.id,
+            title: String(c.title || '未命名'),
+            startDate: /^\d{4}-\d{2}-\d{2}$/.test(c.startDate) ? c.startDate : todayStr(),
+            createdAt: numOrNull(c.createdAt) || Date.now(),
+          }))
+      : [],
     sessions: Array.isArray(raw.sessions)
       ? raw.sessions
           .filter((s) => s && s.id && s.plan && Array.isArray(s.modules))
@@ -152,6 +166,8 @@ function normalize(raw) {
   ls.endVirtual = numOrNull(ls.endVirtual) ?? base.settings.lastSetup.endVirtual;
   ls.moduleCount = Math.min(99, Math.max(1, numOrNull(ls.moduleCount) || 4));
   ls.mode = ls.mode === 'questions' ? 'questions' : 'modules';
+  ls.allowPause = !!ls.allowPause;
+  ls.questionCount = Math.min(200, Math.max(1, numOrNull(ls.questionCount) || 20));
   ls.totalScore = numOrNull(ls.totalScore);
   if (ls.templateId && !data.templates.some((t) => t.id === ls.templateId)) ls.templateId = null;
   if (ls.examTemplateId && !data.examTemplates.some((e) => e.id === ls.examTemplateId)) ls.examTemplateId = null;
@@ -203,6 +219,16 @@ export function findTemplate(id) {
 
 export function findExamTemplate(id) {
   return db().examTemplates.find((e) => e.id === id) || null;
+}
+
+export function findCounter(id) {
+  return db().counters.find((c) => c.id === id) || null;
+}
+
+export function removeCounter(id) {
+  const data = db();
+  data.counters = data.counters.filter((c) => c.id !== id);
+  save();
 }
 
 export function removeSession(id) {

@@ -135,6 +135,42 @@ ok('开始默认考试（4 个模块）后放弃', () => {
   assert.equal(db().sessions.length, 0);
 });
 
+console.log('暂停 / 天数');
+
+ok('允许暂停的考试：暂停与继续', () => {
+  click('new-exam');
+  node('#f-allow-pause').checked = true;
+  click('start-exam');
+  let s = lastSession();
+  assert.equal(s.allowPause, true);
+  assert.equal(s.pausedAt, null);
+  click('pause-exam');
+  s = lastSession();
+  assert.ok(s.pausedAt > 0, '记录暂停起点');
+  assert.ok(html().includes('已暂停'));
+  click('resume-exam');
+  s = lastSession();
+  assert.equal(s.pausedAt, null);
+  assert.ok(s.pausedMs >= 0);
+  click('abandon');
+  node('#f-allow-pause').checked = false;
+});
+
+ok('天数计数：新建 / 详情 / 返回', () => {
+  click('go', { view: 'counters' });
+  click('counter-new');
+  node('#c-title').value = '距离考试';
+  node('#c-start').value = '2026-01-01';
+  click('counter-save');
+  const list = db().counters;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, '距离考试');
+  click('open-counter', { id: list[0].id });
+  assert.ok(html().includes('已经'));
+  click('back');
+  assert.ok(html().includes('天数'));
+});
+
 console.log('模版：二级模块（题目数 / 每题分 / 建议用时）');
 
 ok('新建带子模块的模块模版', () => {

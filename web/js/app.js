@@ -7,7 +7,7 @@ import {
   defaultModules, questionModules, MODULE_COLORS, allSteps, currentStep, completeCurrentStep, undoLastStep,
   closeCurrentStep, isModuleDone, hasChildren, moduleScore, moduleMaxScore, moduleSuggestedMs,
   stepSuggestedMs, perQuestionScore, childPerQuestionScore, childMaxScore, childScoreValue,
-  sessionGroupKey,
+  sessionGroupKey, isPaused, pauseSession, resumeSession, pausedTotalMs, daysBetween, todayStr,
 } from './core.js';
 import * as store from './store.js';
 
@@ -32,6 +32,7 @@ const ui = {
   manage: false,
   prev: 'home',
   qSort: 'index',
+  counterDraft: null,
 };
 
 const views = {};
@@ -59,6 +60,7 @@ function navHTML(active) {
     ['home', '首页', '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-5.5h4V20h5V9.5"/>'],
     ['templates', '模版', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     ['history', '记录', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'],
+    ['counters', '天数', '<path d="M7 3v3M17 3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M9 13h6"/>'],
   ];
   return `<nav class="tabbar">${items
     .map(
@@ -193,6 +195,7 @@ function newExamDraft() {
     moduleCount: clamp(Number(s.moduleCount) || 4, 1, 99),
     questionCount: clamp(Number(s.questionCount) || 20, 1, 200),
     mode: s.mode === 'questions' ? 'questions' : 'modules',
+    allowPause: !!s.allowPause,
     totalScore: s.totalScore == null ? '' : String(s.totalScore),
     examTemplateId: null,
   };
@@ -306,7 +309,11 @@ views.newExam = () => {
         <span>考试总分<em>选填</em></span>
         <input id="f-total" type="number" inputmode="decimal" min="0" step="0.5" placeholder="不填也可以" value="${esc(d.totalScore)}">
       </label>
-      <p class="hint">填了总分之后，交卷时录入得分就能看到得分率与投入产出分析。</p>
+      <label class="switch-row">
+        <span>允许考试中暂停</span>
+        <input type="checkbox" id="f-allow-pause" ${d.allowPause ? 'checked' : ''}>
+      </label>
+      <p class="hint">开启后，考试中可随时暂停，考场时钟与当前模块计时一起停住；暂停时间不计入成绩用时。</p>
     </section>
 
     <button class="btn primary big" data-act="start-exam">开始考试</button>
@@ -328,6 +335,8 @@ function syncExamDraft() {
   if (total) d.totalScore = total.value;
   if (modCount && numOrNull(modCount.value) != null) d.moduleCount = clamp(Math.round(numOrNull(modCount.value)), 1, 99);
   if (qCount && numOrNull(qCount.value) != null) d.questionCount = clamp(Math.round(numOrNull(qCount.value)), 1, 200);
+  const allowPauseEl = $('#f-allow-pause');
+  if (allowPauseEl) d.allowPause = !!allowPauseEl.checked;
   return d;
 }
 
@@ -343,6 +352,7 @@ function applyExamTemplate(id) {
   d.templateId = e.templateId || null;
   d.moduleCount = clamp(e.moduleCount || 4, 1, 99);
   d.questionCount = clamp(e.questionCount || 20, 1, 200);
+  d.allowPause = !!e.allowPause;
   d.totalScore = e.totalScore == null ? '' : String(e.totalScore);
 }
 
@@ -407,6 +417,10 @@ views.exam = () => {
 
     <div id="modulePanel">${modulePanelHTML(s)}</div>
 
+    ${s.allowPause && !isPaused(s)
+      ? '<button class="btn ghost pause-btn" data-act="pause-exam">⏸ 暂停计时</button>'
+      : ''}
+
     <div class="exam-actions">
       <button class="btn ghost" data-act="submit">提前交卷</button>
       <button class="btn danger-ghost" data-act="abandon">放弃本场</button>
@@ -415,6 +429,19 @@ views.exam = () => {
 };
 
 function modulePanelHTML(s) {
+  if (isPaused(s)) {
+    const paused = pausedTotalMs(s);
+    return `<section class="panel">
+      <div class="cm paused">
+        <div class="cm-label">考试已暂停</div>
+        <div class="paused-time" id="pauseInfo">已停 ${fmtHMS(paused)}</div>
+        <p class="hint">考场时钟和当前${s.mode === 'questions' ? '题' : '模块'}的计时都停住了，暂停时间不计入成绩用时。</p>
+        <button class="btn primary big" data-act="resume-exam">▶ 继续考试</button>
+      </div>
+      ${moduleListHTML(s, currentStep(s))}
+    </section>`;
+  }
+
   const steps = allSteps(s);
   const cur = currentStep(s);
   const doneSteps = steps.filter((x) => x.step.endedAt != null).length;
@@ -1049,6 +1076,7 @@ function examTplDraft(e) {
     start: e ? msToHM(e.startVirtual) : '09:00',
     end: e ? msToHM(e.endVirtual) : '11:00',
     mode: e && e.mode === 'questions' ? 'questions' : 'modules',
+    allowPause: !!(e && e.allowPause),
     templateId: e ? e.templateId : null,
     moduleCount: e ? e.moduleCount || 4 : 4,
     questionCount: e ? e.questionCount || 20 : 20,
@@ -1120,6 +1148,10 @@ views.examTplEdit = () => {
             </label>`}`
       }
       <p class="hint">两种结构的参数都会保留，切换不会丢。</p>
+      <label class="switch-row">
+        <span>允许考试中暂停</span>
+        <input type="checkbox" id="e-allow-pause" ${e.allowPause ? 'checked' : ''}>
+      </label>
     </section>
 
     <button class="btn primary big" data-act="etpl-save">保存考试模版</button>
@@ -1142,6 +1174,8 @@ function syncExamTplDraft() {
   if (total) e.totalScore = total.value;
   if (modCount && numOrNull(modCount.value) != null) e.moduleCount = clamp(Math.round(numOrNull(modCount.value)), 1, 99);
   if (qCount && numOrNull(qCount.value) != null) e.questionCount = clamp(Math.round(numOrNull(qCount.value)), 1, 200);
+  const pauseEl = $('#e-allow-pause');
+  if (pauseEl) e.allowPause = !!pauseEl.checked;
   return e;
 }
 
@@ -1235,7 +1269,7 @@ views.trend = () => {
     return `${d.getMonth() + 1}/${d.getDate()}`;
   });
   const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-  const best = values.length ? Math.max(...values) : null;
+  const best = values.length ? (mode === 'time' ? Math.min(...values) : Math.max(...values)) : null;
   const fmtPoint = (v) => (mode === 'score' ? fmtScore(v) : `${Math.round(v)} 分`);
 
   const body = points.length
@@ -1246,7 +1280,7 @@ views.trend = () => {
          <div class="stats">
            <div class="stat"><b>${points.length}</b><span>场次</span></div>
            <div class="stat"><b>${avg == null ? '—' : fmtPoint(Math.round(avg * 10) / 10)}</b><span>平均</span></div>
-           <div class="stat"><b>${best == null ? '—' : fmtPoint(best)}</b><span>最好</span></div>
+           <div class="stat"><b>${best == null ? '—' : fmtPoint(best)}</b><span>${mode === 'time' ? '最快' : '最好'}</span></div>
            <div class="stat"><b>${fmtPoint(values[values.length - 1])}</b><span>最近</span></div>
          </div>
        </section>
@@ -1293,6 +1327,80 @@ views.trend = () => {
     </div>
     <p class="hint">${selected ? `只看「${esc(selected.label)}」` : '全部考试混在一起时对比较弱，建议选择一场具体考试'}，最多显示最近 12 场。</p>
     ${body}
+  </main>`;
+};
+
+/* ------------------------------------------------------------- 天数计数 */
+
+views.counters = () => {
+  const data = store.db();
+  const list = data.counters.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return `<main class="page sub">
+    ${pageHead('天数', { right: '<button class="text-btn" data-act="counter-new">+ 新建</button>' })}
+    ${
+      list.length === 0
+        ? `<section class="card empty-card">
+            <div class="empty-num">—</div>
+            <p>还没有计数。建一个，比如「距离考试」「坚持早起」。</p>
+            <button class="btn primary" data-act="counter-new">新建计数</button>
+          </section>`
+        : `<ul class="counter-list">
+            ${list
+              .map((c) => {
+                const days = daysBetween(c.startDate);
+                return `<li>
+                  <button class="counter-row" data-act="open-counter" data-id="${c.id}">
+                    <span class="counter-row-main">
+                      <b>${esc(c.title)}</b>
+                      <small>起始 ${c.startDate}</small>
+                    </span>
+                    <span class="counter-row-days"><b>${Math.abs(days == null ? 0 : days)}</b><small>天</small></span>
+                  </button>
+                </li>`;
+              })
+              .join('')}
+          </ul>
+          <p class="hint">大数字 = 今天 − 起始日期；填未来日期会显示「还有 N 天」。</p>`
+    }
+    ${navHTML('counters')}
+  </main>`;
+};
+
+views.counterDetail = () => {
+  const c = store.findCounter(ui.params.id);
+  if (!c) return `<main class="page sub">${pageHead('天数')}<p class="empty">这个计数不存在或已被删除。</p></main>`;
+  const days = daysBetween(c.startDate) ?? 0;
+  const future = days < 0;
+  return `<main class="page sub counter-page">
+    ${pageHead(c.title, { right: `<button class="text-btn" data-act="counter-edit" data-id="${c.id}">编辑</button>` })}
+    <div class="counter-big">
+      <div class="counter-num">${Math.abs(days)}</div>
+      <div class="counter-unit">天</div>
+      <p class="counter-sub">${
+        future ? `距离 ${c.startDate} 还有 ${-days} 天` : `从 ${c.startDate} 起，已经 ${days} 天`
+      }</p>
+    </div>
+    ${navHTML('counters')}
+  </main>`;
+};
+
+views.counterEdit = () => {
+  const c = ui.counterDraft || { id: null, title: '', startDate: todayStr() };
+  return `<main class="page sub">
+    ${pageHead(c.id ? '编辑计数' : '新建计数', { right: '<button class="text-btn" data-act="counter-save">保存</button>' })}
+    <section class="card">
+      <label class="field">
+        <span>标题</span>
+        <input id="c-title" type="text" placeholder="例：距离国考 / 坚持早起" value="${esc(c.title)}">
+      </label>
+      <label class="field">
+        <span>起始日期</span>
+        <input id="c-start" type="date" value="${c.startDate}">
+      </label>
+      <p class="hint">大数字 = 今天 − 起始日期，默认从今天开始算。</p>
+    </section>
+    <button class="btn primary big" data-act="counter-save">保存</button>
+    ${c.id ? '<button class="btn danger-ghost" data-act="counter-delete">删除这个计数</button>' : ''}
   </main>`;
 };
 
@@ -1456,10 +1564,15 @@ function tick() {
   if (ui.view !== 'exam') return;
   const s = currentExam();
   if (!s || s.status !== 'running') return;
-  const now = Date.now();
+  const paused = isPaused(s);
+  // 暂停时所有计时都停在暂停起点
+  const now = paused ? s.pausedAt : Date.now();
   const v = virtualNow(s, now);
   const remain = remainingMs(s, now);
   const used = elapsedWall(s, now);
+  if (paused) {
+    setText('#pauseInfo', `已停 ${fmtHMS(pausedTotalMs(s))}`);
+  }
 
   setText('#digit', msToHMS(v));
   if ($('#handS')) {
@@ -1508,7 +1621,7 @@ function tick() {
     warnOnTarget(cur, stepMs, target);
   }
 
-  if (remain <= 0 && !ui.ending) {
+  if (remain <= 0 && !ui.ending && !paused) {
     ui.ending = true;
     finishExam(s, 'timeup');
   }
@@ -1654,6 +1767,9 @@ function startExam() {
         : `默认模块 × ${source.length}`,
     examTemplateId: d.examTemplateId || null,
     mode,
+    allowPause: !!d.allowPause,
+    pausedMs: 0,
+    pausedAt: null,
     plan: {
       startVirtual: startV,
       endVirtual: endV,
@@ -1707,6 +1823,7 @@ function startExam() {
     moduleCount: d.moduleCount,
     questionCount: d.questionCount,
     mode,
+    allowPause: !!d.allowPause,
     templateId: tpl ? tpl.id : null,
     examTemplateId: d.examTemplateId || null,
     totalScore: numOrNull(d.totalScore),
@@ -1762,9 +1879,12 @@ function renderModules() {
 
 function finishExam(s, reason) {
   if (!s || s.status !== 'running') return;
-  closeCurrentStep(s, Date.now());
+  // 暂停状态下交卷：以暂停那一刻作为结束时间
+  const at = s.pausedAt || Date.now();
+  closeCurrentStep(s, at);
   s.status = 'finished';
-  s.finishedAt = Date.now();
+  s.finishedAt = at;
+  s.pausedAt = null;
   s.finishReason = reason;
   store.save();
   stopTicking();
@@ -2004,6 +2124,7 @@ function saveExamTemplate() {
     startVirtual: startV,
     endVirtual: endV,
     mode: e.mode === 'questions' ? 'questions' : 'modules',
+    allowPause: !!e.allowPause,
     templateId: e.templateId || null,
     moduleCount: clamp(e.moduleCount || 4, 1, 99),
     questionCount: clamp(e.questionCount || 20, 1, 200),
@@ -2052,6 +2173,11 @@ function onAct(act, el) {
         ui.view = ui.prev || 'history';
       } else if (ui.view === 'questionDetail') {
         ui.view = 'result';
+      } else if (ui.view === 'counterDetail') {
+        ui.view = 'counters';
+      } else if (ui.view === 'counterEdit') {
+        ui.counterDraft = null;
+        ui.view = 'counters';
       } else {
         ui.view = 'home';
       }
@@ -2110,6 +2236,26 @@ function onAct(act, el) {
     case 'abandon':
       abandonExam();
       break;
+    case 'pause-exam': {
+      const s = currentExam();
+      if (!s || !s.allowPause) break;
+      if (pauseSession(s, Date.now())) {
+        store.save();
+        toast('已暂停，时间不会继续走');
+        render();
+      }
+      break;
+    }
+    case 'resume-exam': {
+      const s = currentExam();
+      if (!s) break;
+      if (resumeSession(s, Date.now())) {
+        store.save();
+        ui.warned = {};
+        render();
+      }
+      break;
+    }
     case 'toggle-clock': {
       const data = store.db();
       data.settings.clockMode = data.settings.clockMode === 'analog' ? 'digital' : 'analog';
@@ -2167,6 +2313,56 @@ function onAct(act, el) {
     case 'q-expand': {
       const more = $(`#qMore-${Number(el.dataset.i)}`);
       if (more) more.classList.toggle('open');
+      break;
+    }
+    case 'counter-new':
+      ui.counterDraft = { id: null, title: '', startDate: todayStr() };
+      ui.view = 'counterEdit';
+      render();
+      break;
+    case 'open-counter':
+      ui.view = 'counterDetail';
+      ui.params = { id: el.dataset.id };
+      render();
+      break;
+    case 'counter-edit': {
+      const c = store.findCounter(el.dataset.id);
+      if (!c) break;
+      ui.counterDraft = { id: c.id, title: c.title, startDate: c.startDate };
+      ui.view = 'counterEdit';
+      render();
+      break;
+    }
+    case 'counter-save': {
+      const titleEl = $('#c-title');
+      const startEl = $('#c-start');
+      const title = (titleEl ? titleEl.value : '').trim() || '未命名';
+      const startDate = startEl && startEl.value ? startEl.value : todayStr();
+      const d = store.db();
+      if (ui.counterDraft && ui.counterDraft.id) {
+        const t = d.counters.find((x) => x.id === ui.counterDraft.id);
+        if (t) {
+          t.title = title;
+          t.startDate = startDate;
+        }
+      } else {
+        d.counters.push({ id: uid('cnt'), title, startDate, createdAt: Date.now() });
+      }
+      store.save();
+      ui.counterDraft = null;
+      ui.view = 'counters';
+      render();
+      toast('已保存');
+      break;
+    }
+    case 'counter-delete': {
+      const id = ui.counterDraft && ui.counterDraft.id;
+      if (!id) break;
+      if (!window.confirm('删除这个计数？')) break;
+      store.removeCounter(id);
+      ui.counterDraft = null;
+      ui.view = 'counters';
+      render();
       break;
     }
     case 'trend-group':

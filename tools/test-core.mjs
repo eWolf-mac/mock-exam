@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict';
 import {
   parseHM, msToHM, msToHMS, fmtHMS, fmtMS, fmtHuman, fmtMinutes, durationFor,
-  virtualNow, remainingMs, currentIndex, analyze, reportText, pct, fmtScore, defaultModules,
+  virtualNow, remainingMs, elapsedWall, currentIndex, analyze, reportText, pct, fmtScore, defaultModules,
   fmtPerQuestion,
   allSteps, currentStep, completeCurrentStep, undoLastStep, closeCurrentStep,
   isModuleDone, moduleScore, moduleMaxScore, moduleSuggestedMs, stepSuggestedMs,
   childPerQuestionScore, childScoreValue, childMaxScore, sessionGroupKey, questionModules,
+  pauseSession, resumeSession, isPaused, pausedTotalMs, daysBetween, todayStr,
 } from '../web/js/core.js';
 
 let passed = 0;
@@ -269,8 +270,48 @@ test('二级模块计分：继承一级的每题分，可覆盖', () => {
   assert.equal(moduleScore(parent), null);
 });
 
-test('趋势分组键', () => {
-  assert.equal(sessionGroupKey({ examTemplateId: 'e1', templateId: 't1' }), 'e1');
+test('暂停：暂停时间不计入用时', () => {
+  const t0 = 1700000000000;
+  const s = {
+    id: 'p1',
+    mode: 'modules',
+    allowPause: true,
+    status: 'running',
+    startedAt: t0,
+    pausedMs: 0,
+    pausedAt: null,
+    plan: { startVirtual: 9 * H, endVirtual: 11 * H, durationMs: 2 * H, totalScore: null },
+    modules: [{ id: 'm1', name: '常识', questionCount: null, perQuestionScore: null, children: [], startedAt: t0, endedAt: null, elapsedMs: 0 }],
+  };
+
+  assert.equal(pauseSession(s, t0 + 10 * MIN), true);
+  assert.equal(isPaused(s), true);
+  assert.equal(elapsedWall(s, t0 + 25 * MIN), 10 * MIN, '暂停区间不计入');
+  assert.equal(pausedTotalMs(s, t0 + 25 * MIN), 15 * MIN);
+  assert.equal(remainingMs(s, t0 + 25 * MIN), 2 * H - 10 * MIN, '剩余时间也冻结');
+
+  assert.equal(resumeSession(s, t0 + 25 * MIN), true);
+  assert.equal(s.pausedMs, 15 * MIN);
+  assert.equal(s.pausedAt, null);
+  assert.equal(s.modules[0].startedAt, t0 + 15 * MIN, '当前步骤起点后移');
+  assert.equal(elapsedWall(s, t0 + 30 * MIN), 15 * MIN, '继续后只算 5 分钟');
+});
+
+test('不允许暂停时 pauseSession 无效', () => {
+  const s = { status: 'running', allowPause: false, startedAt: 1, pausedAt: null };
+  assert.equal(pauseSession(s, 1000), false);
+  assert.equal(isPaused(s), false);
+});
+
+test('天数计算', () => {
+  assert.equal(daysBetween('2026-01-01', new Date(2026, 0, 1)), 0);
+  assert.equal(daysBetween('2026-01-01', new Date(2026, 0, 31)), 30);
+  assert.equal(daysBetween('2026-02-01', new Date(2026, 0, 30)), -2, '未来为负');
+  assert.equal(daysBetween('bad', new Date()), null);
+  assert.equal(todayStr(new Date(2026, 11, 5)), '2026-12-05');
+});
+
+test('趋势分组键', () => {  assert.equal(sessionGroupKey({ examTemplateId: 'e1', templateId: 't1' }), 'e1');
   assert.equal(sessionGroupKey({ examTemplateId: null, templateId: 't1' }), 't1');
   assert.equal(sessionGroupKey({ examTemplateId: null, templateId: null }), '__default__');
   assert.equal(

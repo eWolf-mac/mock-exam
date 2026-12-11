@@ -278,13 +278,14 @@ console.log('· 空状态流程');
 await load();
 await shot('01-home');
 
-await click('[data-act="new-exam"]');
-await shot('02-new-exam');
-
 await evaluate('localStorage.clear()');
 await load();
 await click('[data-act="new-exam"]');
+await evaluate('window.scrollTo(0, 0)');
+await shot('02-new-exam');
+
 await evaluate(`document.querySelectorAll('[data-act="pick-template"]')[1].click()`);
+await sleep(350);
 await shot('03-new-exam-picked-template');
 
 await click('[data-act="start-exam"]');
@@ -464,6 +465,42 @@ await evaluate('window.scrollTo(0, 0)');
 await click('[data-act="open-questions"]');
 await shot('30-question-detail');
 await click('[data-act="back"]');
+
+/* -------------------------------------------------- 暂停 / 天数计数 */
+
+await evaluate('localStorage.clear()');
+await load();
+await click('[data-act="new-exam"]');
+await evaluate(`(() => { const el = document.querySelector('#f-allow-pause'); if (el) el.checked = true; })()`);
+await click('[data-act="start-exam"]');
+await sleep(900);
+await click('[data-act="pause-exam"]');
+await sleep(600);
+await shot('31-exam-paused');
+await click('[data-act="resume-exam"]');
+await click('[data-act="abandon"]');
+
+await click('[data-act="go"][data-view="counters"]');
+await shot('32-counters-empty');
+
+await click('[data-act="counter-new"]');
+await evaluate(`(() => {
+  const t = document.querySelector('#c-title'); if (t) t.value = '距离国考';
+  const s = document.querySelector('#c-start'); if (s) s.value = '2026-01-01';
+})()`);
+await shot('33-counter-edit');
+await click('[data-act="counter-save"]');
+
+await click('[data-act="counter-new"]');
+await evaluate(`(() => {
+  const t = document.querySelector('#c-title'); if (t) t.value = '坚持早起';
+  const s = document.querySelector('#c-start'); if (s) s.value = '2026-06-01';
+})()`);
+await click('[data-act="counter-save"]');
+await shot('34-counters');
+
+await click('[data-act="open-counter"]');
+await shot('35-counter-detail');
 
 /* -------------------------------------------------- 长图（走下载路径） */
 

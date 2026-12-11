@@ -118,6 +118,23 @@ export function pct(x, digits = 0) {
   return `${(x * 100).toFixed(digits)}%`;
 }
 
+/** 本地日期 -> "YYYY-MM-DD" */
+export function todayStr(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export const toDateStr = todayStr;
+
+/** 'YYYY-MM-DD' 到今天的整数天数（未来为负） */
+export function daysBetween(startDateStr, today = new Date()) {
+  const m = String(startDateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((now - start) / 86400000);
+}
+
 /** 计划时长（结束 <= 开始 视为跨零点，等于开始视为 24 小时） */
 export function durationFor(startVirtual, endVirtual) {
   let d = endVirtual - startVirtual;
@@ -143,11 +160,42 @@ export function fmtScore(v) {
 
 /* -------------------------------------------------------------- 考试时间轴 */
 
-/** 考试经过的真实毫秒数（已收卷的考试停在收卷时刻） */
+/** 是否处于暂停中 */
+export function isPaused(session) {
+  return !!(session && session.pausedAt);
+}
+
+/** 暂停：记录暂停起点（考试时钟与当前步骤一起停住） */
+export function pauseSession(session, now = Date.now()) {
+  if (!session || session.status !== 'running' || session.pausedAt) return false;
+  if (!session.allowPause) return false;
+  session.pausedAt = now;
+  return true;
+}
+
+/** 继续：把暂停时长记为已暂停，并把当前步骤的起点整体后移 */
+export function resumeSession(session, now = Date.now()) {
+  if (!session || session.status !== 'running' || !session.pausedAt) return false;
+  const delta = Math.max(0, now - session.pausedAt);
+  session.pausedMs = (session.pausedMs || 0) + delta;
+  session.pausedAt = null;
+  const cur = currentStep(session);
+  if (cur && cur.step.startedAt) cur.step.startedAt += delta;
+  return true;
+}
+
+/** 累计暂停时长（毫秒） */
+export function pausedTotalMs(session, now = Date.now()) {
+  if (!session) return 0;
+  return (session.pausedMs || 0) + (session.pausedAt ? Math.max(0, now - session.pausedAt) : 0);
+}
+
+/** 考试经过的真实毫秒数（已收卷的考试停在收卷时刻；暂停中的时间不计入） */
 export function elapsedWall(session, now = Date.now()) {
   if (!session || !session.startedAt) return 0;
   const end = session.finishedAt ? Math.min(now, session.finishedAt) : now;
-  return Math.max(0, end - session.startedAt);
+  const pausedNow = !session.finishedAt && session.pausedAt ? Math.max(0, end - session.pausedAt) : 0;
+  return Math.max(0, end - session.startedAt - (session.pausedMs || 0) - pausedNow);
 }
 
 /** 当前虚拟时刻（毫秒偏移） */
@@ -377,6 +425,9 @@ export function defaultData() {
         startVirtual: parseHM('09:00'),
         endVirtual: parseHM('11:00'),
         moduleCount: 4,
+        questionCount: 20,
+        mode: 'modules',
+        allowPause: false,
         templateId: null,
         examTemplateId: null,
         totalScore: null,
@@ -413,6 +464,7 @@ export function defaultData() {
       },
     ],
     examTemplates: [],
+    counters: [],
     sessions: [],
   };
 }
